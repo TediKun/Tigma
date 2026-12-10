@@ -206,14 +206,24 @@ export async function callLLM(opts: ChatRequestOptions): Promise<string> {
   }
 
   if (!res.ok) {
+    // Read response body ONCE as text to avoid "body stream already read"
+    const rawText = await res.text();
     let details = '';
     try {
-      const errJson = await res.json();
-      details = extractReadableError(errJson.details || errJson.error || '');
+      const errJson = JSON.parse(rawText);
+      details = extractReadableError(
+        typeof errJson.details === 'string'
+          ? errJson.details
+          : errJson.error || rawText
+      );
     } catch {
-      details = extractReadableError(await res.text());
+      details = extractReadableError(rawText);
     }
-    throw new LLMHttpError(res.status, `AI Error (${res.status})`, details);
+    throw new LLMHttpError(
+      res.status,
+      `AI Error (${res.status})`,
+      details || res.statusText || 'Request failed'
+    );
   }
 
   if (stream && res.body) {
@@ -259,7 +269,17 @@ export async function callLLM(opts: ChatRequestOptions): Promise<string> {
     return accumulated;
   }
 
-  const json = await res.json();
+  const rawSuccessText = await res.text();
+  let json: unknown;
+  try {
+    json = JSON.parse(rawSuccessText);
+  } catch {
+    throw new LLMHttpError(
+      502,
+      'Respons /api/llm-proxy bukan JSON valid',
+      'Pastikan Express Local Proxy server berjalan (npm run dev atau npm start).'
+    );
+  }
   const text = extractTextFromJson(agent.provider, json);
   if (!text.trim()) {
     throw new LLMHttpError(502, 'Model mengembalikan respons kosong.');
