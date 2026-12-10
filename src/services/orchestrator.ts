@@ -2,10 +2,11 @@ import type { AgentProfile, Artboard, DesignTokens } from '../types';
 import { DEFAULT_DESIGN_TOKENS } from './db';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { useAgentStore } from '../store/useAgentStore';
-import { callLLM, LLMHttpError } from './llmClient';
+import { callLLM, LLMHttpError, type ChatTurn } from './llmClient';
 import {
   buildBuilderSystemPrompt,
   buildEditorSystemPrompt,
+  CHAT_PARTNER_SYSTEM_PROMPT,
   extractJsonObject,
   PLANNER_SYSTEM_PROMPT,
   stripCodeFences,
@@ -107,7 +108,8 @@ async function callLLMWithFallback(params: {
   role: 'planner' | 'builder' | 'editor';
   needsVision?: boolean;
   systemPrompt: string;
-  userPrompt: string;
+  userPrompt?: string;
+  messages?: ChatTurn[];
   imagesBase64?: string[];
   timeoutMs?: number;
 }): Promise<{ text: string; agent: AgentProfile }> {
@@ -150,6 +152,7 @@ async function callLLMWithFallback(params: {
         agent,
         systemPrompt: params.systemPrompt,
         userPrompt: params.userPrompt,
+        messages: params.messages,
         imagesBase64: params.imagesBase64,
         stream: false,
         timeoutMs: params.timeoutMs ?? 60000,
@@ -170,6 +173,25 @@ async function callLLMWithFallback(params: {
     }
   }
   throw lastErr;
+}
+
+export async function chatWithDesignAgent(
+  messages: ChatTurn[]
+): Promise<{ reply: string; agentName: string; agentColor: string }> {
+  const hasImages = messages.some((m) => (m.imagesBase64?.length || 0) > 0);
+  const { text, agent } = await callLLMWithFallback({
+    role: 'planner',
+    needsVision: hasImages,
+    systemPrompt: CHAT_PARTNER_SYSTEM_PROMPT,
+    messages,
+    timeoutMs: 60000,
+  });
+
+  return {
+    reply: text.trim(),
+    agentName: agent.name,
+    agentColor: agent.cursorColor,
+  };
 }
 
 export async function generatePlan(

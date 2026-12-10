@@ -1,11 +1,17 @@
 import type { AgentProfile, ProxyRequestPayload } from '../types';
 
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+  imagesBase64?: string[];
+}
+
 export class LLMHttpError extends Error {
   status: number;
   details?: string;
 
   constructor(status: number, message: string, details?: string) {
-    super(message);
+    super(details ? `${message}: ${details}` : message);
     this.name = 'LLMHttpError';
     this.status = status;
     this.details = details;
@@ -15,7 +21,8 @@ export class LLMHttpError extends Error {
 export interface ChatRequestOptions {
   agent: AgentProfile;
   systemPrompt: string;
-  userPrompt: string;
+  userPrompt?: string;
+  messages?: ChatTurn[];
   imagesBase64?: string[];
   stream?: boolean;
   onChunk?: (delta: string, accumulated: string) => void;
@@ -30,51 +37,100 @@ function parseDataUri(dataUri: string): { mimeType: string; data: string } {
   return { mimeType: 'image/png', data: dataUri };
 }
 
-function buildProviderPayload(opts: ChatRequestOptions): Record<string, unknown> {
-  const { agent, systemPrompt, userPrompt, imagesBase64 = [] } = opts;
+function extractReadableError(rawDetails: string): string {
+  if (!rawDetails) return '';
+  try {
+    const parsed = JSON.parse(rawDetails);
+    if (typeof parsed?.error?.message === 'string') return parsed.error.message;
+    if (typeof parsed?.message === 'string') return parsed.message;
+    if (typeof parsed?.error === 'string') return parsed.error;
+  } catch {
+    // Plain text error
+  }
+  return rawDetails.slice(0, 260);
+}
+
+function buildProviderPayload(
+  opts: ChatRequestOptions,
+  inlineSystemIntoUser = false
+): Record<string, unknown> {
+  const { agent, systemPrompt, userPrompt = '', messages, imagesBase64 = [] } = opts;
+
+  const turns: ChatTurn[] =
+    messages && messages.length > 0
+      ? messages
+      : [{ role: 'user', content: userPrompt, imagesBase64 }];
 
   if (agent.provider === 'gemini') {
-    const parts: Record<string, unknown>[] = [{ text: userPrompt }];
-    if (agent.supportsVision && imagesBase64.length > 0) {
-      for (const img of imagesBase64) {
-        const { mimeType, data } = parseDataUri(img);
-        parts.push({
-          inline_data: {
-            mime_type: mimeType,
-            data,
-          },
-        });
+    const contents = turns.map((turn, idx) => {
+      const text =
+        inlineSystemIntoUser && idx === 0 && systemPrompt
+          ? `[System Instructions]\n${systemPrompt}\n\n[User]\n${turn.content}`
+          : turn.content;
+      const parts: Record<string, unknown>[] = [{ text }];
+      const imgs = turn.imagesBase64 || (idx === turns.length - 1 ? imagesBase64 : []);
+      if (agent.supportsVision && imgs.length > 0 && turn.role === 'user') {
+        for (const img of imgs) {
+          const { mimeType, data } = parseDataUri(img);
+          parts.push({
+            inline_data: {
+              mime_type: mimeType,
+              data,
+            },
+          });
+        }
       }
-    }
+      return {
+        role: turn.role === 'assistant' ? 'model' : 'user',
+        parts,
+      };
+    });
+
     return {
-      system_instruction: {
-        parts: [{ text: systemPrompt }],
-      },
-      contents: [{ role: 'user', parts }],
+      ...(inlineSystemIntoUser || !systemPrompt
+        ? {}
+        : {
+            system_instruction: {
+              parts: [{ text: systemPrompt }],
+            },
+          }),
+      contents,
       generationConfig: {
-        temperature: 0.4,
+        temperature: 0.5,
       },
     };
   }
 
   // OpenRouter & OpenAI-compatible
-  const userContent: unknown =
-    agent.supportsVision && imagesBase64.length > 0
-      ? [
-          { type: 'text', text: userPrompt },
-          ...imagesBase64.map((url) => ({
+  const formattedMessages: Array<Record<string, unknown>> = [];
+  if (systemPrompt) {
+    formattedMessages.push({ role: 'system', content: systemPrompt });
+  }
+
+  turns.forEach((turn, idx) => {
+    const imgs = turn.imagesBase64 || (idx === turns.length - 1 ? imagesBase64 : []);
+    if (agent.supportsVision && imgs.length > 0 && turn.role === 'user') {
+      formattedMessages.push({
+        role: 'user',
+        content: [
+          { type: 'text', text: turn.content },
+          ...imgs.map((url) => ({
             type: 'image_url',
             image_url: { url },
           })),
-        ]
-      : userPrompt;
+        ],
+      });
+    } else {
+      formattedMessages.push({
+        role: turn.role,
+        content: turn.content,
+      });
+    }
+  });
 
   return {
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userContent },
-    ],
-    temperature: 0.4,
+    messages: formattedMessages,
+    temperature: 0.5,
   };
 }
 
@@ -100,8 +156,11 @@ function extractDeltaFromSseJson(provider: AgentProfile['provider'], json: any):
   return json?.choices?.[0]?.delta?.content || '';
 }
 
-export async function callLLM(opts: ChatRequestOptions): Promise<string> {
-  const { agent, stream = false, onChunk, timeoutMs = 60000 } = opts;
+async function sendProxyRequest(
+  opts: ChatRequestOptions,
+  inlineSystemIntoUser = false
+): Promise<Response> {
+  const { agent, stream = false, timeoutMs = 60000 } = opts;
 
   const body: ProxyRequestPayload = {
     provider: agent.provider,
@@ -110,28 +169,51 @@ export async function callLLM(opts: ChatRequestOptions): Promise<string> {
     model: agent.modelId,
     stream,
     timeoutMs,
-    payload: buildProviderPayload(opts),
+    payload: buildProviderPayload(opts, inlineSystemIntoUser),
   };
 
-  const res = await fetch('/api/llm-proxy', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/llm-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    throw new LLMHttpError(
+      0,
+      'Tidak bisa menghubungi Local Proxy (/api/llm-proxy)',
+      err instanceof Error ? err.message : 'Pastikan server Tigma sedang berjalan.'
+    );
+  }
+  return res;
+}
+
+export async function callLLM(opts: ChatRequestOptions): Promise<string> {
+  const { agent, stream = false, onChunk } = opts;
+
+  let res = await sendProxyRequest(opts, false);
+
+  // Auto-retry for Gemini/Gemma models that reject `system_instruction`
+  if (!res.ok && agent.provider === 'gemini' && res.status === 400) {
+    const errText = await res.text();
+    if (/developer instruction|system_instruction/i.test(errText)) {
+      res = await sendProxyRequest(opts, true);
+    } else {
+      const readable = extractReadableError(errText);
+      throw new LLMHttpError(res.status, `AI Error (${res.status})`, readable);
+    }
+  }
 
   if (!res.ok) {
     let details = '';
     try {
       const errJson = await res.json();
-      details = errJson.details || errJson.error || '';
+      details = extractReadableError(errJson.details || errJson.error || '');
     } catch {
-      details = await res.text();
+      details = extractReadableError(await res.text());
     }
-    throw new LLMHttpError(
-      res.status,
-      `LLM request failed (${res.status})`,
-      details
-    );
+    throw new LLMHttpError(res.status, `AI Error (${res.status})`, details);
   }
 
   if (stream && res.body) {
@@ -171,11 +253,18 @@ export async function callLLM(opts: ChatRequestOptions): Promise<string> {
       reader.releaseLock();
     }
 
+    if (!accumulated.trim()) {
+      throw new LLMHttpError(502, 'Model mengembalikan respons kosong saat streaming.');
+    }
     return accumulated;
   }
 
   const json = await res.json();
-  return extractTextFromJson(agent.provider, json);
+  const text = extractTextFromJson(agent.provider, json);
+  if (!text.trim()) {
+    throw new LLMHttpError(502, 'Model mengembalikan respons kosong.');
+  }
+  return text;
 }
 
 export async function testAgentConnection(
@@ -195,7 +284,7 @@ export async function testAgentConnection(
     };
   } catch (err: unknown) {
     if (err instanceof LLMHttpError) {
-      return { ok: false, message: `HTTP ${err.status}: ${err.details || err.message}` };
+      return { ok: false, message: err.message };
     }
     return {
       ok: false,

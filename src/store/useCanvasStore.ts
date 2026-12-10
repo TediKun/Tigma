@@ -23,7 +23,6 @@ import {
   setSetting,
 } from '../services/db';
 import {
-  escapeHtml,
   extractNodeInfo,
   insertRawHtmlIntoArtboard,
 } from '../services/domEditor';
@@ -216,7 +215,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
       let projects = await loadAllProjects();
       if (projects.length === 0) {
-        const starter = createNewProject('Coffee POS Starter', true);
+        const starter = createNewProject('Untitled Project');
         await saveProjectToDb(starter);
         projects = [starter];
       }
@@ -238,7 +237,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       });
     } catch (err) {
       console.error('[Tigma] Hydrate error:', err);
-      const fallback = createNewProject('Coffee POS Starter', true);
+      const fallback = createNewProject('Untitled Project');
       set({
         isHydrated: true,
         projects: [fallback],
@@ -435,30 +434,15 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
   createProject: (name) => {
     const trimmed = name.trim() || 'Untitled Project';
-    const project = createNewProject(trimmed, false);
-    // Add one clean starter frame so the canvas isn't completely blank
-    project.artboards = [
-      {
-        id: `artboard_${Date.now()}`,
-        name: 'Home Screen',
-        x: 160,
-        y: 120,
-        width: 390,
-        height: 844,
-        lockedByAgentId: null,
-        htmlContent: `<div data-node-id="el-root" class="min-h-full bg-white text-slate-900 p-6 flex flex-col justify-center items-center text-center gap-3">
-  <span data-node-id="el-badge" class="px-3 py-1 rounded-full bg-blue-50 text-blue-600 text-xs font-semibold">New Artboard</span>
-  <h1 data-node-id="el-title" class="text-2xl font-bold">${escapeHtml(trimmed)}</h1>
-  <p data-node-id="el-desc" class="text-sm text-slate-500 max-w-xs">Siap diisi desain oleh AI Squad atau diedit manual.</p>
-</div>`,
-      },
-    ];
+    const project = createNewProject(trimmed);
     const projects = [project, ...get().projects];
     set({
       projects,
       activeProjectId: project.id,
       selectedArtboardId: null,
       selectedNode: null,
+      historyPast: [],
+      historyFuture: [],
     });
     void setSetting('activeProjectId', project.id);
     scheduleProjectSave(get, set, project);
