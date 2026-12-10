@@ -87,11 +87,11 @@ app.get('/api/health', (_req: Request, res: Response) => {
 });
 
 app.post('/api/llm-proxy', async (req: Request, res: Response) => {
-  const body = req.body as Partial<ProxyRequestPayload>;
+  const body = req.body as Partial<ProxyRequestPayload> & { action?: 'chat' | 'list_models' };
 
-  if (!body || !body.provider || !body.model || !body.payload) {
+  if (!body || !body.provider) {
     res.status(400).json({
-      error: 'Invalid proxy payload. Required fields: provider, model, payload.',
+      error: 'Invalid proxy payload. Required field: provider.',
     });
     return;
   }
@@ -104,6 +104,65 @@ app.post('/api/llm-proxy', async (req: Request, res: Response) => {
 
   if (body.provider !== 'openai_compatible' && !body.apiKey) {
     res.status(400).json({ error: `Missing apiKey for provider: ${body.provider}` });
+    return;
+  }
+
+  if (body.action === 'list_models') {
+    try {
+      const apiKey = (body.apiKey || '').trim();
+      let url = '';
+      const headers: Record<string, string> = {};
+      if (body.provider === 'gemini') {
+        url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100';
+        headers['x-goog-api-key'] = apiKey;
+      } else if (body.provider === 'openrouter') {
+        url = 'https://openrouter.ai/api/v1/models';
+        if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      } else {
+        const normalizedBase = (body.baseUrl || 'https://api.openai.com/v1')
+          .trim()
+          .replace(/\/+$/, '')
+          .replace(/\/chat\/completions$/, '');
+        url = `${normalizedBase}/models`;
+        if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      }
+
+      const upstreamRes = await fetch(url, { method: 'GET', headers });
+      const text = await upstreamRes.text();
+      if (!upstreamRes.ok) {
+        res.status(upstreamRes.status).json({
+          error: `Failed to fetch models (${upstreamRes.status})`,
+          details: text,
+        });
+        return;
+      }
+      const parsed = JSON.parse(text);
+      let models: string[] = [];
+      if (body.provider === 'gemini' && Array.isArray(parsed.models)) {
+        models = parsed.models
+          .filter(
+            (m: any) =>
+              Array.isArray(m.supportedGenerationMethods) &&
+              m.supportedGenerationMethods.includes('generateContent')
+          )
+          .map((m: any) => String(m.name || '').replace(/^models\//, ''))
+          .filter(Boolean);
+      } else if (Array.isArray(parsed.data)) {
+        models = parsed.data.map((m: any) => String(m.id || '')).filter(Boolean);
+      }
+      res.json({ models });
+    } catch (err: unknown) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to list models',
+      });
+    }
+    return;
+  }
+
+  if (!body.model || !body.payload) {
+    res.status(400).json({
+      error: 'Invalid proxy payload. Required fields: provider, model, payload.',
+    });
     return;
   }
 

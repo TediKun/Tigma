@@ -5,13 +5,14 @@ export const config = {
 type LLMProvider = 'gemini' | 'openrouter' | 'openai_compatible';
 
 interface ProxyBody {
+  action?: 'chat' | 'list_models';
   provider: LLMProvider;
   apiKey?: string;
   baseUrl?: string;
-  model: string;
+  model?: string;
   stream?: boolean;
   timeoutMs?: number;
-  payload: Record<string, unknown>;
+  payload?: Record<string, unknown>;
 }
 
 const CORS_HEADERS: Record<string, string> = {
@@ -35,7 +36,8 @@ function buildUpstreamRequest(reqBody: ProxyBody): {
   headers: Record<string, string>;
   body: Record<string, unknown>;
 } {
-  const { provider, model, stream = false, payload } = reqBody;
+  const { provider, stream = false, payload = {} } = reqBody;
+  const model = reqBody.model || '';
   const apiKey = (reqBody.apiKey || '').trim();
   const baseUrl = reqBody.baseUrl?.trim();
 
@@ -105,11 +107,8 @@ export default async function handler(req: Request): Promise<Response> {
     return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
   }
 
-  if (!body || !body.provider || !body.model || !body.payload) {
-    return jsonResponse(
-      { error: 'Invalid proxy payload. Required fields: provider, model, payload.' },
-      400
-    );
+  if (!body || !body.provider) {
+    return jsonResponse({ error: 'Invalid proxy payload. Required field: provider.' }, 400);
   }
 
   const validProviders: LLMProvider[] = ['gemini', 'openrouter', 'openai_compatible'];
@@ -119,6 +118,66 @@ export default async function handler(req: Request): Promise<Response> {
 
   if (body.provider !== 'openai_compatible' && !body.apiKey?.trim()) {
     return jsonResponse({ error: `Missing apiKey for provider: ${body.provider}` }, 400);
+  }
+
+  // Action: list live available models for the user's API key
+  if (body.action === 'list_models') {
+    try {
+      const apiKey = (body.apiKey || '').trim();
+      let url = '';
+      const headers: Record<string, string> = {};
+
+      if (body.provider === 'gemini') {
+        url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100';
+        headers['x-goog-api-key'] = apiKey;
+      } else if (body.provider === 'openrouter') {
+        url = 'https://openrouter.ai/api/v1/models';
+        if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      } else {
+        const normalizedBase = (body.baseUrl || 'https://api.openai.com/v1')
+          .trim()
+          .replace(/\/+$/, '')
+          .replace(/\/chat\/completions$/, '');
+        url = `${normalizedBase}/models`;
+        if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      }
+
+      const upstreamRes = await fetch(url, { method: 'GET', headers });
+      const text = await upstreamRes.text();
+      if (!upstreamRes.ok) {
+        return jsonResponse(
+          { error: `Failed to fetch models (${upstreamRes.status})`, details: text },
+          upstreamRes.status
+        );
+      }
+
+      const parsed = JSON.parse(text);
+      let models: string[] = [];
+      if (body.provider === 'gemini' && Array.isArray(parsed.models)) {
+        models = parsed.models
+          .filter(
+            (m: any) =>
+              Array.isArray(m.supportedGenerationMethods) &&
+              m.supportedGenerationMethods.includes('generateContent')
+          )
+          .map((m: any) => String(m.name || '').replace(/^models\//, ''))
+          .filter(Boolean);
+      } else if (Array.isArray(parsed.data)) {
+        models = parsed.data.map((m: any) => String(m.id || '')).filter(Boolean);
+      }
+
+      return jsonResponse({ models }, 200);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to list models';
+      return jsonResponse({ error: message }, 502);
+    }
+  }
+
+  if (!body.model || !body.payload) {
+    return jsonResponse(
+      { error: 'Invalid proxy payload. Required fields: provider, model, payload.' },
+      400
+    );
   }
 
   try {

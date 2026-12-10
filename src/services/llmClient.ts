@@ -287,6 +287,36 @@ export async function callLLM(opts: ChatRequestOptions): Promise<string> {
   return text;
 }
 
+export async function fetchAvailableModels(params: {
+  provider: AgentProfile['provider'];
+  apiKey: string;
+  baseUrl?: string;
+}): Promise<string[]> {
+  const res = await fetch('/api/llm-proxy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'list_models',
+      provider: params.provider,
+      apiKey: params.apiKey,
+      baseUrl: params.baseUrl,
+    }),
+  });
+  const rawText = await res.text();
+  if (!res.ok) {
+    let details = '';
+    try {
+      const errJson = JSON.parse(rawText);
+      details = extractReadableError(errJson.details || errJson.error || rawText);
+    } catch {
+      details = extractReadableError(rawText);
+    }
+    throw new Error(details || `Gagal mengambil daftar model (${res.status})`);
+  }
+  const parsed = JSON.parse(rawText);
+  return Array.isArray(parsed.models) ? parsed.models : [];
+}
+
 export async function testAgentConnection(
   agent: AgentProfile
 ): Promise<{ ok: boolean; message: string }> {

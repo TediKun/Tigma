@@ -7,6 +7,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
   Wifi,
   X,
@@ -14,12 +15,12 @@ import {
 } from 'lucide-react';
 import type { AgentProfile, AgentRole, LLMProvider } from '../../types';
 import { useAgentStore } from '../../store/useAgentStore';
-import { testAgentConnection } from '../../services/llmClient';
+import { fetchAvailableModels, testAgentConnection } from '../../services/llmClient';
 
 const PRESET_COLORS = ['#EF4444', '#10B981', '#F59E0B', '#3B82F6', '#8B5CF6', '#EC4899'];
 
 const DEFAULT_MODEL_BY_PROVIDER: Record<LLMProvider, string> = {
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-2.5-flash-lite',
   openrouter: 'google/gemma-3-27b-it:free',
   openai_compatible: 'llama-3.3-70b-versatile',
 };
@@ -49,12 +50,33 @@ export const AgentSquadModal: React.FC = () => {
   const [testResults, setTestResults] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
 
   if (!squadModalOpen) return null;
+
+  const handleLoadModels = async () => {
+    setLoadingModels(true);
+    setModelsError(null);
+    try {
+      const list = await fetchAvailableModels({ provider, apiKey, baseUrl });
+      setAvailableModels(list);
+      if (list.length > 0 && !list.includes(modelId)) {
+        setModelId(list[0]);
+      }
+    } catch (err) {
+      setModelsError(err instanceof Error ? err.message : 'Gagal memuat daftar model.');
+    } finally {
+      setLoadingModels(false);
+    }
+  };
 
   const handleProviderChange = (next: LLMProvider) => {
     setProvider(next);
     setModelId(DEFAULT_MODEL_BY_PROVIDER[next]);
+    setAvailableModels([]);
+    setModelsError(null);
   };
 
   const resetForm = () => {
@@ -68,6 +90,8 @@ export const AgentSquadModal: React.FC = () => {
     setRole('any');
     setSupportsVision(true);
     setPriority(agents.length + 1);
+    setAvailableModels([]);
+    setModelsError(null);
   };
 
   const openEditForm = (agent: AgentProfile) => {
@@ -81,6 +105,8 @@ export const AgentSquadModal: React.FC = () => {
     setRole(agent.role);
     setSupportsVision(agent.supportsVision);
     setPriority(agent.priority);
+    setAvailableModels([]);
+    setModelsError(null);
     setShowForm(true);
   };
 
@@ -228,17 +254,48 @@ export const AgentSquadModal: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                      Model ID
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={modelId}
-                      onChange={(e) => setModelId(e.target.value)}
-                      placeholder="gemini-2.5-flash"
-                      className="w-full px-3 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono"
-                    />
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-medium text-slate-500">
+                        Model ID
+                      </label>
+                      <button
+                        type="button"
+                        disabled={loadingModels || (provider !== 'openai_compatible' && !apiKey.trim())}
+                        onClick={() => void handleLoadModels()}
+                        className="flex items-center gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-40"
+                      >
+                        <RefreshCw className={`w-2.5 h-2.5 ${loadingModels ? 'animate-spin' : ''}`} />
+                        <span>{loadingModels ? 'Loading...' : 'Load Models'}</span>
+                      </button>
+                    </div>
+                    {availableModels.length > 0 ? (
+                      <select
+                        value={modelId}
+                        onChange={(e) => setModelId(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono"
+                      >
+                        {!availableModels.includes(modelId) && (
+                          <option value={modelId}>{modelId}</option>
+                        )}
+                        {availableModels.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        required
+                        value={modelId}
+                        onChange={(e) => setModelId(e.target.value)}
+                        placeholder="gemini-2.5-flash-lite / klik Load Models"
+                        className="w-full px-3 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono"
+                      />
+                    )}
+                    {modelsError && (
+                      <p className="text-[10px] text-red-500 mt-1">{modelsError}</p>
+                    )}
                   </div>
                 </div>
 
