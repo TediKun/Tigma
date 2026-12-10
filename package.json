@@ -1,0 +1,38 @@
+{
+  "name": "tigma",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node ./scripts/with-esbuild.mjs ./node_modules/concurrently/dist/bin/concurrently.js -k -n proxy,vite -c cyan,magenta \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:client": "node ./scripts/with-esbuild.mjs ./node_modules/vite/bin/vite.js --configLoader native --host 127.0.0.1 --port 5173",
+    "dev:server": "node server/proxy.ts",
+    "build": "node ./node_modules/typescript/bin/tsc --noEmit && node ./scripts/with-esbuild.mjs ./node_modules/vite/bin/vite.js build --configLoader native",
+    "start": "NODE_ENV=production node server/proxy.ts",
+    "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dexie": "^4.0.11",
+    "express": "^4.21.2",
+    "html-to-image": "^1.11.13",
+    "lucide-react": "^0.475.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.13.4",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^9.1.2",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.1"
+  }
+}
