@@ -54,7 +54,6 @@ export const App: React.FC = () => {
 
   const hydrateAgents = useAgentStore((s) => s.hydrateAgents);
   const setSquadModalOpen = useAgentStore((s) => s.setSquadModalOpen);
-  const demoMode = useAgentStore((s) => s.demoMode);
   const agents = useAgentStore((s) => s.agents);
 
   useEffect(() => {
@@ -131,7 +130,7 @@ export const App: React.FC = () => {
             <Bot className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">AI Squad</span>
             <span className="px-1.5 py-0.2 rounded-md bg-white/20 text-[10px]">
-              {demoMode ? 'Demo' : agents.filter((a) => a.isEnabled).length}
+              {agents.filter((a) => a.isEnabled).length}
             </span>
           </button>
 

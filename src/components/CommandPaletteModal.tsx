@@ -84,7 +84,7 @@ export const CommandPaletteModal: React.FC = () => {
       },
       {
         id: 'ai-squad',
-        label: 'Open AI Squad Manager (BYOK & Demo)',
+        label: 'Open AI Squad Manager (BYOK)',
         group: 'Actions',
         icon: <Bot className="w-3.5 h-3.5 text-blue-500" />,
         run: () => setSquadModalOpen(true),

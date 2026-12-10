@@ -7,15 +7,13 @@ import {
   Loader2,
   Pencil,
   Plus,
-  Sparkles,
   Trash2,
   Wifi,
   X,
   XCircle,
-  Zap,
 } from 'lucide-react';
 import type { AgentProfile, AgentRole, LLMProvider } from '../../types';
-import { DEMO_AGENTS, useAgentStore } from '../../store/useAgentStore';
+import { useAgentStore } from '../../store/useAgentStore';
 import { testAgentConnection } from '../../services/llmClient';
 
 const PRESET_COLORS = ['#EF4444', '#10B981', '#F59E0B', '#3B82F6', '#8B5CF6', '#EC4899'];
@@ -30,10 +28,6 @@ export const AgentSquadModal: React.FC = () => {
   const squadModalOpen = useAgentStore((s) => s.squadModalOpen);
   const setSquadModalOpen = useAgentStore((s) => s.setSquadModalOpen);
   const agents = useAgentStore((s) => s.agents);
-  const demoMode = useAgentStore((s) => s.demoMode);
-  const simulateRateLimit = useAgentStore((s) => s.simulateRateLimit);
-  const setDemoMode = useAgentStore((s) => s.setDemoMode);
-  const setSimulateRateLimit = useAgentStore((s) => s.setSimulateRateLimit);
   const addAgent = useAgentStore((s) => s.addAgent);
   const updateAgent = useAgentStore((s) => s.updateAgent);
   const deleteAgent = useAgentStore((s) => s.deleteAgent);
@@ -149,77 +143,6 @@ export const AgentSquadModal: React.FC = () => {
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {/* Demo Mode Banner */}
-          <div className="p-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200/80 dark:border-indigo-500/25 space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <div>
-                  <p className="text-xs font-semibold text-indigo-950 dark:text-indigo-200">
-                    Demo / Mock Squad Mode
-                  </p>
-                  <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
-                    Uji Plan Card, multi-cursor paralel, dan estafet 429 tanpa kuota API Key.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDemoMode(!demoMode)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
-                  demoMode
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700'
-                }`}
-              >
-                {demoMode ? 'ON' : 'OFF'}
-              </button>
-            </div>
-
-            {demoMode && (
-              <label className="flex items-center gap-2 text-[11px] text-indigo-800 dark:text-indigo-300 cursor-pointer pt-1 border-t border-indigo-200/60 dark:border-indigo-500/20">
-                <input
-                  type="checkbox"
-                  checked={simulateRateLimit}
-                  onChange={(e) => setSimulateRateLimit(e.target.checked)}
-                  className="rounded accent-indigo-600"
-                />
-                <Zap className="w-3.5 h-3.5 text-amber-500" />
-                <span>
-                  Simulasikan error <strong>429 Rate Limit</strong> pada artboard pertama (uji auto-fallback ke Budi)
-                </span>
-              </label>
-            )}
-          </div>
-
-          {/* Demo Agents Preview when Demo Mode ON */}
-          {demoMode && (
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Active Demo Squad ({DEMO_AGENTS.length})
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {DEMO_AGENTS.map((a) => (
-                  <div
-                    key={a.id}
-                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/70 flex items-center gap-2"
-                  >
-                    <span
-                      style={{ backgroundColor: a.cursorColor }}
-                      className="w-3 h-3 rounded-full shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold truncate">{a.name}</p>
-                      <p className="text-[10px] text-slate-500 truncate">
-                        P{a.priority} · {a.provider}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* User's BYOK Agents */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">

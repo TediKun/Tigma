@@ -42,7 +42,6 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
   const [error, setError] = useState<string | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
 
-  const demoMode = useAgentStore((s) => s.demoMode);
   const setSquadModalOpen = useAgentStore((s) => s.setSquadModalOpen);
   const getEffectiveAgents = useAgentStore((s) => s.getEffectiveAgents);
   const activeAgents = getEffectiveAgents();
@@ -116,7 +115,7 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
             className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
           >
             <Bot className="w-3.5 h-3.5" />
-            <span>{demoMode ? 'Demo' : activeAgents.length}</span>
+            <span>{activeAgents.length}</span>
           </button>
           {onCloseMobile && (
             <button

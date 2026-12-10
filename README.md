@@ -16,7 +16,6 @@ Seluruh proyek, komponen, checkpoint, dan API Key (BYOK) disimpan **100% lokal d
 
 ### 2. AI Squad (BYOK) & Multi-Agent Live Canvas
 * **AI Squad Manager:** Tambah, edit, hapus, aktifkan/nonaktifkan multi API Key (Gemini, OpenRouter, Groq/Ollama/OpenAI-compatible) dengan nama kustom, warna kursor, role, vision flag, prioritas, dan tombol **Test Connection**.
-* **Demo / Mock Squad Mode:** Uji seluruh alur Plan Card, parallel build, live cursors, dan simulasi *Auto-Fallback 429* tanpa menghabiskan kuota API Key asli.
 * **Workflow AI:** Prompt + upload 1–3 gambar referensi → **Plan Card** interaktif → **Parallel Build (`Promise.all`)** dengan **Live Cursors** (`getBoundingClientRect`) + **Live Squad Follow Bar** + **Auto-Fallback `429`/`503`/`504`**.
 * **AI Power Tools:** Contextual Node Revision (`A`), 1-Click Screenshot-to-UI Cloner, Responsive Clone (`Mobile ↔ Desktop`), Generate State Variants (`Dark`, `Skeleton`, `Empty`, `Error`), AI Audit & Auto-Fix, serta Canvas Comments dengan **Resolve with AI**.
 
