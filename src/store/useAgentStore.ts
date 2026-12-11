@@ -28,6 +28,19 @@ interface AgentState {
   getEffectiveAgents: () => AgentProfile[];
 }
 
+const DEPRECATED_GEMINI_MODELS = new Set([
+  'gemini-2.5-flash',
+  'models/gemini-2.5-flash',
+  'gemini-2.0-flash',
+  'models/gemini-2.0-flash',
+  'gemini-1.5-flash',
+  'models/gemini-1.5-flash',
+  'gemini-1.5-pro',
+  'models/gemini-1.5-pro',
+]);
+
+const RECOMMENDED_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
 export const useAgentStore = create<AgentState>((set, get) => ({
   agents: [],
   liveCursors: {},
@@ -36,11 +49,23 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   hydrateAgents: async () => {
     try {
       const storedAgents = await db.agents.orderBy('priority').toArray();
-      const cleaned = storedAgents.map((a) => ({
-        ...a,
-        status: 'idle' as const,
-        cooldownUntil: undefined,
-      }));
+      const cleaned = await Promise.all(
+        storedAgents.map(async (a) => {
+          const normalized = a.modelId.trim();
+          const shouldMigrate =
+            a.provider === 'gemini' && DEPRECATED_GEMINI_MODELS.has(normalized);
+          const nextAgent: AgentProfile = {
+            ...a,
+            modelId: shouldMigrate ? RECOMMENDED_GEMINI_MODEL : a.modelId,
+            status: 'idle' as const,
+            cooldownUntil: undefined,
+          };
+          if (shouldMigrate) {
+            await db.agents.put(nextAgent);
+          }
+          return nextAgent;
+        })
+      );
       set({ agents: cleaned });
     } catch (err) {
       console.error('[Tigma] Failed to hydrate agents:', err);

@@ -20,7 +20,7 @@ import { fetchAvailableModels, testAgentConnection } from '../../services/llmCli
 const PRESET_COLORS = ['#EF4444', '#10B981', '#F59E0B', '#3B82F6', '#8B5CF6', '#EC4899'];
 
 const DEFAULT_MODEL_BY_PROVIDER: Record<LLMProvider, string> = {
-  gemini: 'gemini-2.5-flash-lite',
+  gemini: 'gemini-3.5-flash-lite',
   openrouter: 'google/gemma-3-27b-it:free',
   openai_compatible: 'llama-3.3-70b-versatile',
 };
@@ -289,7 +289,7 @@ export const AgentSquadModal: React.FC = () => {
                         required
                         value={modelId}
                         onChange={(e) => setModelId(e.target.value)}
-                        placeholder="gemini-2.5-flash-lite / klik Load Models"
+                        placeholder="gemini-3.5-flash-lite / klik Load Models"
                         className="w-full px-3 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono"
                       />
                     )}

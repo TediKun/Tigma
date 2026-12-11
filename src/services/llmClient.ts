@@ -194,6 +194,22 @@ export async function callLLM(opts: ChatRequestOptions): Promise<string> {
 
   let res = await sendProxyRequest(opts, false);
 
+  // Auto-retry for Gemini 404 when Google recommends a replacement model
+  if (!res.ok && agent.provider === 'gemini' && res.status === 404) {
+    const errText = await res.text();
+    const match = errText.match(/use\s+models\/([a-zA-Z0-9._-]+)/i);
+    if (match?.[1] && match[1] !== agent.modelId.replace(/^models\//, '')) {
+      const recommendedModel = match[1];
+      res = await sendProxyRequest(
+        { ...opts, agent: { ...agent, modelId: recommendedModel } },
+        false
+      );
+    } else {
+      const readable = extractReadableError(errText);
+      throw new LLMHttpError(res.status, `AI Error (${res.status})`, readable);
+    }
+  }
+
   // Auto-retry for Gemini/Gemma models that reject `system_instruction`
   if (!res.ok && agent.provider === 'gemini' && res.status === 400) {
     const errText = await res.text();
