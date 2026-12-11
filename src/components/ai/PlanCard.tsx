@@ -22,14 +22,14 @@ export const PlanCard: React.FC<PlanCardProps> = ({
   const agents = getEffectiveAgents();
 
   return (
-    <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-blue-500/30 p-3.5 space-y-3 shadow-sm">
+    <div className="rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3 space-y-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-          <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-            Plan Card
+          <span className="w-1.5 h-1.5 rounded-full bg-zinc-900 dark:bg-zinc-100" />
+          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+            Rencana UI
           </span>
-          <span className="text-[10px] text-slate-500">by {plan.plannerAgentName}</span>
+          <span className="text-[10px] text-zinc-500">· {plan.plannerAgentName}</span>
         </div>
         <button
           type="button"
@@ -80,7 +80,7 @@ export const PlanCard: React.FC<PlanCardProps> = ({
             return (
               <div
                 key={ab.tempId}
-                className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 space-y-1.5"
+                className="p-2.5 rounded-lg bg-white dark:bg-[#161618] border border-zinc-200 dark:border-zinc-800 space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
@@ -123,7 +123,7 @@ export const PlanCard: React.FC<PlanCardProps> = ({
           type="button"
           disabled={isBuilding}
           onClick={onApprove}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white shadow-sm transition-colors"
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-200 disabled:opacity-50 text-white dark:text-zinc-900 transition-colors"
         >
           {isBuilding ? (
             <>

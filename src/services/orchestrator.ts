@@ -9,6 +9,7 @@ import {
   CHAT_PARTNER_SYSTEM_PROMPT,
   extractJsonObject,
   PLANNER_SYSTEM_PROMPT,
+  sanitizeChatReply,
   stripCodeFences,
 } from './prompts';
 import { replaceNodeOuterHtml, sanitizeArtboardHtml } from './domEditor';
@@ -112,6 +113,7 @@ async function callLLMWithFallback(params: {
   messages?: ChatTurn[];
   imagesBase64?: string[];
   timeoutMs?: number;
+  maxTokens?: number;
 }): Promise<{ text: string; agent: AgentProfile }> {
   const agentStore = useAgentStore.getState();
   agentStore.refreshCooldowns();
@@ -156,6 +158,7 @@ async function callLLMWithFallback(params: {
         imagesBase64: params.imagesBase64,
         stream: false,
         timeoutMs: params.timeoutMs ?? 60000,
+        maxTokens: params.maxTokens,
       });
       useAgentStore.getState().setAgentStatus(agent.id, 'idle');
       return { text, agent };
@@ -178,17 +181,20 @@ async function callLLMWithFallback(params: {
 export async function chatWithDesignAgent(
   messages: ChatTurn[]
 ): Promise<{ reply: string; agentName: string; agentColor: string }> {
-  const hasImages = messages.some((m) => (m.imagesBase64?.length || 0) > 0);
+  // Keep only the latest 12 turns to control token usage while retaining context
+  const recentMessages = messages.slice(-12);
+  const hasImages = recentMessages.some((m) => (m.imagesBase64?.length || 0) > 0);
   const { text, agent } = await callLLMWithFallback({
     role: 'planner',
     needsVision: hasImages,
     systemPrompt: CHAT_PARTNER_SYSTEM_PROMPT,
-    messages,
+    messages: recentMessages,
     timeoutMs: 60000,
+    maxTokens: 420,
   });
 
   return {
-    reply: text.trim(),
+    reply: sanitizeChatReply(text),
     agentName: agent.name,
     agentColor: agent.cursorColor,
   };

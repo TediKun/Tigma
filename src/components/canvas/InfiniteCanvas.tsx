@@ -574,15 +574,15 @@ export const InfiniteCanvas: React.FC = () => {
           </div>
         )}
 
-        <div className="flex items-center gap-0.5 sm:gap-1 p-1 sm:p-1.5 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop-blur-md overflow-x-auto max-w-full">
+        <div className="flex items-center gap-0.5 sm:gap-1 p-1 rounded-xl bg-white/95 dark:bg-[#18181b]/95 border border-zinc-200 dark:border-zinc-800 shadow-lg backdrop-blur-md overflow-x-auto max-w-full">
         <button
           type="button"
           onClick={() => setActiveTool('select')}
           title={t(language, 'selectTool')}
-          className={`p-2 rounded-xl shrink-0 transition-colors ${
+          className={`p-1.5 rounded-lg shrink-0 transition-colors ${
             activeTool === 'select' && !spacePressed
-              ? 'bg-blue-600 text-white'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800'
           }`}
         >
           <MousePointer2 className="w-4 h-4" />
@@ -592,10 +592,10 @@ export const InfiniteCanvas: React.FC = () => {
           type="button"
           onClick={() => setActiveTool('hand')}
           title={t(language, 'handTool')}
-          className={`p-2 rounded-xl shrink-0 transition-colors ${
+          className={`p-1.5 rounded-lg shrink-0 transition-colors ${
             isPanMode
-              ? 'bg-blue-600 text-white'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800'
           }`}
         >
           <Hand className="w-4 h-4" />
@@ -605,25 +605,25 @@ export const InfiniteCanvas: React.FC = () => {
           type="button"
           onClick={() => setActiveTool(activeTool === 'comment' ? 'select' : 'comment')}
           title="Comment Pin (C)"
-          className={`p-2 rounded-xl shrink-0 transition-colors ${
+          className={`p-1.5 rounded-lg shrink-0 transition-colors ${
             isCommentMode
-              ? 'bg-amber-500 text-white'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800'
           }`}
         >
           <MessageSquarePlus className="w-4 h-4" />
         </button>
 
-        <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+        <div className="w-px h-4 bg-zinc-200 dark:bg-zinc-800 mx-0.5 shrink-0" />
 
         {/* Add Artboard Trigger */}
         <button
           type="button"
           onClick={() => setShowFrameMenu((v) => !v)}
           title={t(language, 'addFrame')}
-          className="flex items-center gap-1.5 px-2 sm:px-2.5 py-2 rounded-xl shrink-0 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          className="flex items-center gap-1 px-2 py-1.5 rounded-lg shrink-0 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
         >
-          <Plus className="w-4 h-4 text-blue-500" />
+          <Plus className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">{t(language, 'addFrame')}</span>
         </button>
 
@@ -738,10 +738,10 @@ export const InfiniteCanvas: React.FC = () => {
           type="button"
           onClick={toggleMiniMap}
           title={showMiniMap ? 'Hide Mini-Map' : 'Show Mini-Map'}
-          className={`hidden sm:inline-flex p-2 rounded-xl shrink-0 transition-colors ${
+          className={`hidden sm:inline-flex p-1.5 rounded-lg shrink-0 transition-colors ${
             showMiniMap
-              ? 'bg-blue-600 text-white'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+              : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
           }`}
         >
           <MapIcon className="w-4 h-4" />
@@ -755,10 +755,10 @@ export const InfiniteCanvas: React.FC = () => {
               ? 'Performance Mode: ON (60 FPS Lightweight)'
               : 'Performance Mode: OFF (Full Visual Effects)'
           }
-          className={`p-2 rounded-xl shrink-0 transition-colors ${
+          className={`p-1.5 rounded-lg shrink-0 transition-colors ${
             performanceMode
-              ? 'bg-emerald-600 text-white'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+              : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
           }`}
         >
           <Gauge className="w-4 h-4" />

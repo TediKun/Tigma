@@ -1,5 +1,11 @@
 import Dexie, { type Table } from 'dexie';
-import type { AgentProfile, DesignTokens, Project, SavedComponent } from '../types';
+import type {
+  AgentProfile,
+  ChatThread,
+  DesignTokens,
+  Project,
+  SavedComponent,
+} from '../types';
 
 export interface AppSettingRecord {
   key: string;
@@ -11,6 +17,7 @@ class TigmaDatabase extends Dexie {
   agents!: Table<AgentProfile, string>;
   settings!: Table<AppSettingRecord, string>;
   components!: Table<SavedComponent, string>;
+  chatThreads!: Table<ChatThread, string>;
 
   constructor() {
     super('TigmaDB');
@@ -24,6 +31,13 @@ class TigmaDatabase extends Dexie {
       agents: 'id, name, provider, priority, isEnabled',
       settings: 'key',
       components: 'id, name, createdAt',
+    });
+    this.version(3).stores({
+      projects: 'id, name, updatedAt, createdAt',
+      agents: 'id, name, provider, priority, isEnabled',
+      settings: 'key',
+      components: 'id, name, createdAt',
+      chatThreads: 'id, projectId, updatedAt, createdAt',
     });
   }
 }
@@ -87,4 +101,16 @@ export async function saveComponentToDb(comp: SavedComponent): Promise<void> {
 
 export async function deleteComponentFromDb(id: string): Promise<void> {
   await db.components.delete(id);
+}
+
+export async function loadAllChatThreads(): Promise<ChatThread[]> {
+  return db.chatThreads.orderBy('updatedAt').reverse().toArray();
+}
+
+export async function saveChatThreadToDb(thread: ChatThread): Promise<void> {
+  await db.chatThreads.put(thread);
+}
+
+export async function deleteChatThreadFromDb(id: string): Promise<void> {
+  await db.chatThreads.delete(id);
 }

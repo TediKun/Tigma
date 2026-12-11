@@ -141,20 +141,20 @@ export const AgentSquadModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-2xl max-h-[90vh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/55 backdrop-blur-sm">
+      <div className="w-full max-w-2xl max-h-[90vh] rounded-xl bg-white dark:bg-[#161618] border border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div className="px-4 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center">
+            <div className="w-7 h-7 rounded-md bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 flex items-center justify-center">
               <Bot className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                AI Squad Manager (BYOK)
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                AI Squad
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Multi-Agent API Keys · Named Live Cursors · Auto-Fallback 429
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                Kelola API Key · Live Cursors · Auto-Fallback
               </p>
             </div>
           </div>

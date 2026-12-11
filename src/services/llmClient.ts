@@ -27,6 +27,7 @@ export interface ChatRequestOptions {
   stream?: boolean;
   onChunk?: (delta: string, accumulated: string) => void;
   timeoutMs?: number;
+  maxTokens?: number;
 }
 
 function parseDataUri(dataUri: string): { mimeType: string; data: string } {
@@ -97,6 +98,7 @@ function buildProviderPayload(
       contents,
       generationConfig: {
         temperature: 0.5,
+        ...(opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}),
       },
     };
   }
@@ -131,6 +133,7 @@ function buildProviderPayload(
   return {
     messages: formattedMessages,
     temperature: 0.5,
+    ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
   };
 }
 

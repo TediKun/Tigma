@@ -51,11 +51,11 @@ export const ProjectSwitcher: React.FC = () => {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-medium transition-colors max-w-[180px] sm:max-w-[240px]"
+        className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800/80 text-zinc-800 dark:text-zinc-100 text-xs font-medium transition-colors max-w-[160px] sm:max-w-[220px]"
       >
-        <FolderKanban className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-        <span className="truncate">{activeProject?.name || 'Tigma Project'}</span>
-        <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0" />
+        <FolderKanban className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+        <span className="truncate">{activeProject?.name || 'Untitled Project'}</span>
+        <ChevronDown className="w-3 h-3 text-zinc-400 shrink-0" />
       </button>
 
       {open && (
@@ -68,7 +68,7 @@ export const ProjectSwitcher: React.FC = () => {
               setRenamingId(null);
             }}
           />
-          <div className="absolute left-0 top-full mt-2 z-40 w-72 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-2 space-y-2">
+          <div className="absolute left-0 top-full mt-1.5 z-40 w-72 rounded-xl bg-white dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 shadow-xl p-2 space-y-2">
             <div className="flex items-center justify-between px-2 py-1">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 {t(language, 'projects')} ({projects.length})

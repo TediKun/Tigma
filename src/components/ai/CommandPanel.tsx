@@ -1,18 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bot,
+  ArrowUp,
   Box,
+  Clock,
+  History,
   ImagePlus,
   Layers,
   Loader2,
+  MessageSquare,
   Plus,
-  Send,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { useAgentStore } from '../../store/useAgentStore';
 import { useCanvasStore } from '../../store/useCanvasStore';
+import { useChatStore } from '../../store/useChatStore';
 import type { ChatTurn } from '../../services/llmClient';
 import {
   chatWithDesignAgent,
@@ -27,13 +29,11 @@ interface CommandPanelProps {
   onCloseMobile?: () => void;
 }
 
-interface UiChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  images?: string[];
-  agentName?: string;
-  agentColor?: string;
+function formatShortTime(ts: number): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
 
 export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => {
@@ -41,8 +41,7 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<'ai' | 'components'>('ai');
-  const [messages, setMessages] = useState<UiChatMessage[]>([]);
-  const [input, setInput] = useState('');
+  const [showHistory, setShowHistory] = useState(false);
   const [images, setImages] = useState<string[]>([]);
   const [isChatting, setIsChatting] = useState(false);
   const [isPlanning, setIsPlanning] = useState(false);
@@ -57,13 +56,29 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
   const getEffectiveAgents = useAgentStore((s) => s.getEffectiveAgents);
   const activeAgents = getEffectiveAgents();
 
+  const activeProjectId = useCanvasStore((s) => s.activeProjectId) || 'default';
   const savedComponents = useCanvasStore((s) => s.savedComponents);
   const insertSavedComponent = useCanvasStore((s) => s.insertSavedComponent);
   const deleteSavedComponent = useCanvasStore((s) => s.deleteSavedComponent);
 
+  const threads = useChatStore((s) => s.threads);
+  const activeThreadId = useChatStore((s) => s.activeThreadId);
+  const draftInput = useChatStore((s) => s.draftInput);
+  const setDraftInput = useChatStore((s) => s.setDraftInput);
+  const selectThread = useChatStore((s) => s.selectThread);
+  const createNewThread = useChatStore((s) => s.createNewThread);
+  const appendMessage = useChatStore((s) => s.appendMessage);
+  const deleteThread = useChatStore((s) => s.deleteThread);
+
+  const activeThread = useMemo(
+    () => threads.find((t) => t.id === activeThreadId) || null,
+    [threads, activeThreadId]
+  );
+  const messages = activeThread?.messages || [];
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, plan, logs, isChatting]);
+  }, [messages.length, plan, logs.length, isChatting]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []).slice(0, 3 - images.length);
@@ -79,43 +94,45 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
     e.target.value = '';
   };
 
-  // Conversational chat (pen.dev style discussion before building UI)
+  const handleNewChat = async () => {
+    setError(null);
+    setPlan(null);
+    setLogs([]);
+    await createNewThread(activeProjectId);
+    setShowHistory(false);
+  };
+
   const handleSendChat = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    const trimmed = input.trim();
+    const trimmed = draftInput.trim();
     if ((!trimmed && images.length === 0) || isChatting || isPlanning || isBuilding) return;
 
     setError(null);
-    const userMsg: UiChatMessage = {
-      id: `msg_${Date.now()}_u`,
-      role: 'user',
-      content: trimmed || '(Mengirim gambar referensi)',
-      images: images.length > 0 ? [...images] : undefined,
-    };
-
-    const nextMessages = [...messages, userMsg];
-    setMessages(nextMessages);
-    setInput('');
+    const attachedImages = images.length > 0 ? [...images] : undefined;
+    setDraftInput('');
     setImages([]);
     setIsChatting(true);
 
     try {
-      const turns: ChatTurn[] = nextMessages.map((m) => ({
+      const updatedThread = await appendMessage(activeProjectId, {
+        role: 'user',
+        content: trimmed || '(Mengirim gambar referensi)',
+        images: attachedImages,
+      });
+
+      const turns: ChatTurn[] = updatedThread.messages.map((m) => ({
         role: m.role,
         content: m.content,
         imagesBase64: m.images,
       }));
+
       const res = await chatWithDesignAgent(turns);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `msg_${Date.now()}_a`,
-          role: 'assistant',
-          content: res.reply,
-          agentName: res.agentName,
-          agentColor: res.agentColor,
-        },
-      ]);
+      await appendMessage(activeProjectId, {
+        role: 'assistant',
+        content: res.reply,
+        agentName: res.agentName,
+        agentColor: res.agentColor,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menghubungi AI Agent.');
     } finally {
@@ -123,13 +140,12 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
     }
   };
 
-  // Turn the chat discussion (or current input) into an actionable UI Plan Card
   const handlePlanFromChat = async () => {
     if (isChatting || isPlanning || isBuilding) return;
-    const trimmed = input.trim();
+    const trimmed = draftInput.trim();
 
     const conversationParts: string[] = messages.map(
-      (m) => `${m.role === 'user' ? 'User' : 'Designer AI'}: ${m.content}`
+      (m) => `${m.role === 'user' ? 'User' : 'Designer'}: ${m.content}`
     );
     if (trimmed) {
       conversationParts.push(`User: ${trimmed}`);
@@ -137,7 +153,7 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
 
     const fullBrief = conversationParts.join('\n\n').trim();
     if (!fullBrief) {
-      setError('Tulis ide desain atau diskusi dulu sebelum membuat Plan UI.');
+      setError('Tulis ide desain atau diskusi singkat terlebih dahulu sebelum Build UI.');
       return;
     }
 
@@ -150,15 +166,17 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
     setPlan(null);
     setIsPlanning(true);
     try {
+      if (trimmed) {
+        await appendMessage(activeProjectId, {
+          role: 'user',
+          content: trimmed,
+          images: images.length > 0 ? [...images] : undefined,
+        });
+        setDraftInput('');
+        setImages([]);
+      }
       const proposal = await generatePlan(fullBrief, allImages);
       setPlan(proposal);
-      if (trimmed) {
-        setMessages((prev) => [
-          ...prev,
-          { id: `msg_${Date.now()}_p`, role: 'user', content: trimmed },
-        ]);
-        setInput('');
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuat rencana UI.');
     } finally {
@@ -170,21 +188,17 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
     if (!plan || isBuilding) return;
     setIsBuilding(true);
     setError(null);
-    setLogs([`🚀 Memulai build paralel ${plan.artboards.length} artboard...`]);
+    setLogs([`Memulai build ${plan.artboards.length} artboard...`]);
     onCloseMobile?.();
     try {
       await executeParallelBuild(plan, (msg) => {
         setLogs((prev) => [...prev, msg]);
       });
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `msg_${Date.now()}_done`,
-          role: 'assistant',
-          content: `Selesai membangun ${plan.artboards.length} artboard di canvas! Klik elemen mana pun untuk edit manual atau AI Revise.`,
-          agentName: plan.plannerAgentName,
-        },
-      ]);
+      await appendMessage(activeProjectId, {
+        role: 'assistant',
+        content: `Selesai membangun ${plan.artboards.length} artboard di canvas. Klik elemen mana pun untuk edit manual atau revisi.`,
+        agentName: plan.plannerAgentName,
+      });
       setPlan(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Build gagal.');
@@ -193,45 +207,94 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
     }
   };
 
+  const handleCloneScreenshot = async () => {
+    if (images.length === 0 || isCloningShot) return;
+    setError(null);
+    setIsCloningShot(true);
+    setLogs(['Mengubah screenshot menjadi artboard...']);
+    try {
+      await cloneScreenshotToArtboard(images[0], cloneDevice, draftInput.trim());
+      setLogs((prev) => [...prev, 'Artboard hasil kloning selesai ditambahkan.']);
+      setImages([]);
+      await appendMessage(activeProjectId, {
+        role: 'assistant',
+        content: `Screenshot berhasil diubah menjadi artboard ${cloneDevice}.`,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengkloning screenshot.');
+    } finally {
+      setIsCloningShot(false);
+    }
+  };
+
   return (
-    <aside className="w-80 h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
+    <aside className="w-[310px] sm:w-80 h-full bg-white dark:bg-[#161618] border-r border-zinc-200 dark:border-zinc-800/90 flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-blue-500" />
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-            AI Studio Chat
-          </h2>
-        </div>
-        <div className="flex items-center gap-1">
-          {messages.length > 0 && activeTab === 'ai' && (
-            <button
-              type="button"
-              onClick={() => {
-                setMessages([]);
-                setPlan(null);
-                setLogs([]);
-                setError(null);
-              }}
-              title="Clear Chat"
-              className="p-1 rounded-lg text-slate-400 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
+      <div className="h-11 px-3 border-b border-zinc-200 dark:border-zinc-800/90 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-0.5 rounded-md">
           <button
             type="button"
-            onClick={() => setSquadModalOpen(true)}
-            className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
+            onClick={() => setActiveTab('ai')}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+              activeTab === 'ai'
+                ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm'
+                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+            }`}
           >
-            <Bot className="w-3.5 h-3.5" />
-            <span>{activeAgents.length}</span>
+            <MessageSquare className="w-3 h-3" />
+            <span>Chat</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('components')}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+              activeTab === 'components'
+                ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm'
+                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+            }`}
+          >
+            <Box className="w-3 h-3" />
+            <span>Komponen</span>
+            {savedComponents.length > 0 && (
+              <span className="text-[10px] text-zinc-400">{savedComponents.length}</span>
+            )}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-0.5">
+          {activeTab === 'ai' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowHistory((v) => !v)}
+                title="Riwayat Chat"
+                className={`flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                  showHistory
+                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                    : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                {threads.length > 0 && (
+                  <span className="text-[10px] font-mono">{threads.length}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleNewChat()}
+                title="Chat Baru"
+                className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
           {onCloseMobile && (
             <button
               type="button"
               onClick={onCloseMobile}
-              className="lg:hidden p-1 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              title="Tutup panel (chat tetap tersimpan)"
+              className="lg:hidden p-1.5 rounded-md text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800"
             >
               <X className="w-4 h-4" />
             </button>
@@ -239,133 +302,154 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
         </div>
       </div>
 
-      {/* Tabs: Chat | Components */}
-      <div className="px-3 pt-2 pb-1.5 flex gap-1 border-b border-slate-200 dark:border-slate-800 shrink-0">
-        <button
-          type="button"
-          onClick={() => setActiveTab('ai')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-            activeTab === 'ai'
-              ? 'bg-blue-600/15 text-blue-600 dark:text-blue-400'
-              : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>Chat &amp; Build</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('components')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-            activeTab === 'components'
-              ? 'bg-blue-600/15 text-blue-600 dark:text-blue-400'
-              : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Box className="w-3.5 h-3.5" />
-          <span>Components ({savedComponents.length})</span>
-        </button>
-      </div>
+      {/* Collapsible Chat History Drawer */}
+      {activeTab === 'ai' && showHistory && (
+        <div className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-900/90 max-h-56 overflow-y-auto shrink-0">
+          <div className="px-3 py-2 flex items-center justify-between border-b border-zinc-200/70 dark:border-zinc-800/70">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              Riwayat Chat ({threads.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleNewChat()}
+              className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300 hover:underline flex items-center gap-0.5"
+            >
+              <Plus className="w-3 h-3" />
+              <span>Baru</span>
+            </button>
+          </div>
 
-      {activeTab === 'components' ? (
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Pilih elemen di canvas lalu klik <strong>Save to Components</strong> di Visual Inspector untuk menyimpannya di sini.
-          </p>
-          {savedComponents.length === 0 ? (
-            <div className="p-4 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">
-              Library komponen masih kosong.
-            </div>
+          {threads.length === 0 ? (
+            <p className="px-3 py-4 text-[11px] text-zinc-500 text-center">
+              Belum ada riwayat chat.
+            </p>
           ) : (
-            <div className="space-y-2">
-              {savedComponents.map((comp) => (
-                <div
-                  key={comp.id}
-                  className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold truncate">{comp.name}</p>
-                    <p className="text-[10px] text-slate-400 font-mono truncate">
-                      {comp.html.slice(0, 40)}...
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
+            <div className="p-1.5 space-y-0.5">
+              {threads.map((th) => {
+                const isActive = th.id === activeThreadId;
+                return (
+                  <div
+                    key={th.id}
+                    className={`group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-md cursor-pointer transition-colors ${
+                      isActive
+                        ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
+                        : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/50'
+                    }`}
+                    onClick={() => {
+                      selectThread(th.id);
+                      setShowHistory(false);
+                      setPlan(null);
+                      setError(null);
+                    }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-medium truncate">{th.title}</p>
+                      <div className="flex items-center gap-2 text-[10px] text-zinc-400">
+                        <span>{th.messages.length} pesan</span>
+                        <span className="flex items-center gap-0.5">
+                          <Clock className="w-2.5 h-2.5" />
+                          {formatShortTime(th.updatedAt)}
+                        </span>
+                      </div>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => insertSavedComponent(comp.id)}
-                      className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white hover:bg-blue-700"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void deleteThread(th.id);
+                      }}
+                      title="Hapus riwayat"
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded text-zinc-400 hover:text-red-500 transition-opacity"
                     >
-                      <Plus className="w-3 h-3" />
-                      <span>Insert</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void deleteSavedComponent(comp.id)}
-                      className="p-1 rounded-lg text-red-500 hover:bg-red-500/10"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
-      ) : (
+      )}
+
+      {/* TAB 1: AI DESIGN CHAT */}
+      {activeTab === 'ai' ? (
         <>
-          {/* Scrollable Chat History + Plan Card */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
             {activeAgents.length === 0 && (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 space-y-2">
-                <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
-                  Belum ada API Key AI yang aktif. Tambahkan minimal 1 Agent (Gemini / OpenRouter / Groq) di <strong>AI Squad</strong> untuk mulai chat &amp; generate UI.
+              <div className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 space-y-2">
+                <p className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                  Belum ada AI Agent aktif
+                </p>
+                <p className="text-[11px] text-zinc-500 leading-relaxed">
+                  Tambahkan API key di AI Squad terlebih dahulu untuk mulai berdiskusi dan membangun UI.
                 </p>
                 <button
                   type="button"
                   onClick={() => setSquadModalOpen(true)}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white"
+                  className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900"
                 >
                   Buka AI Squad
                 </button>
               </div>
             )}
 
-            {messages.length === 0 && !plan && (
-              <div className="p-4 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-1.5">
-                <Sparkles className="w-5 h-5 text-blue-500 mx-auto" />
-                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Diskusi &amp; Bangun UI/UX
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Ngobrol santai dulu soal konsep, warna, dan halaman yang diinginkan. Kalau sudah cocok, klik <strong>Build UI</strong> untuk langsung membuat Artboard di canvas!
-                </p>
+            {/* Empty State */}
+            {messages.length === 0 && !plan && activeAgents.length > 0 && (
+              <div className="py-6 space-y-4">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 tracking-tight">
+                    Diskusi &amp; Rancang UI
+                  </h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                    Jelaskan ide aplikasi atau layar yang ingin dibuat. Setelah konsep cocok, tekan Build UI.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  {[
+                    'Bantu rancang aplikasi catatan keuangan pribadi yang simpel.',
+                    'Buat konsep dashboard SaaS analitik dengan mode gelap.',
+                    'Rancang tampilan e-commerce fashion minimalis untuk mobile.',
+                  ].map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => setDraftInput(prompt)}
+                      className="w-full text-left px-2.5 py-2 rounded-lg text-[11px] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 transition-colors leading-snug"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
+            {/* Chat Messages */}
             {messages.map((msg) => (
               <div
                 key={msg.id}
-                className={`flex flex-col gap-1 ${
-                  msg.role === 'user' ? 'items-end' : 'items-start'
-                }`}
+                className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
               >
                 {msg.role === 'assistant' && msg.agentName && (
-                  <div className="flex items-center gap-1.5 px-1">
+                  <div className="flex items-center gap-1.5 mb-1 px-0.5">
                     <span
-                      style={{ backgroundColor: msg.agentColor || '#3B82F6' }}
-                      className="w-2 h-2 rounded-full"
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: msg.agentColor || '#71717a' }}
                     />
-                    <span className="text-[10px] font-semibold text-slate-400">
+                    <span className="text-[10px] font-medium text-zinc-500">
                       {msg.agentName}
+                    </span>
+                    <span className="text-[10px] text-zinc-400">
+                      {formatShortTime(msg.createdAt)}
                     </span>
                   </div>
                 )}
 
                 <div
-                  className={`max-w-[92%] rounded-2xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words ${
+                  className={`max-w-[92%] rounded-xl px-3 py-2 text-[12px] leading-relaxed whitespace-pre-line break-words ${
                     msg.role === 'user'
-                      ? 'bg-blue-600 text-white rounded-br-sm'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-bl-sm'
+                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                      : 'bg-zinc-50 dark:bg-zinc-900/80 text-zinc-800 dark:text-zinc-200 border border-zinc-200/80 dark:border-zinc-800'
                   }`}
                 >
                   {msg.images && msg.images.length > 0 && (
@@ -374,8 +458,8 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
                         <img
                           key={i}
                           src={src}
-                          alt="ref"
-                          className="w-12 h-12 rounded-lg object-cover border border-white/20"
+                          alt="Referensi"
+                          className="w-14 h-14 object-cover rounded-md border border-black/10"
                         />
                       ))}
                     </div>
@@ -385,33 +469,20 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
               </div>
             ))}
 
+            {/* Typing indicator */}
             {isChatting && (
-              <div className="flex items-center gap-2 text-xs text-slate-400 px-1">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
-                <span>AI sedang mengetik...</span>
+              <div className="flex items-center gap-2 text-[11px] text-zinc-500 px-1">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>Menulis balasan...</span>
               </div>
             )}
 
-            {/* Error Banner */}
-            {error && (
-              <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-[11px] text-red-600 dark:text-red-400 space-y-1.5">
-                <p className="break-words">{error}</p>
-                <button
-                  type="button"
-                  onClick={() => setSquadModalOpen(true)}
-                  className="text-[10px] font-semibold underline hover:opacity-80"
-                >
-                  Cek konfigurasi AI Squad →
-                </button>
-              </div>
-            )}
-
-            {/* Interactive Plan Card */}
+            {/* Plan Card */}
             {plan && (
               <PlanCard
                 plan={plan}
                 isBuilding={isBuilding}
-                onChangeAssignment={(tempId, agentId) => {
+                onChangeAssignment={(tempId, agentId) =>
                   setPlan((prev) =>
                     prev
                       ? {
@@ -421,50 +492,75 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
                           ),
                         }
                       : null
-                  );
-                }}
-                onApprove={() => void handleApproveBuild()}
+                  )
+                }
+                onApprove={handleApproveBuild}
                 onCancel={() => setPlan(null)}
               />
             )}
 
-            {/* Activity Logs */}
+            {/* Build Logs */}
             {logs.length > 0 && (
-              <div className="space-y-1 pt-2 border-t border-slate-200 dark:border-slate-800">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Squad Activity
-                </p>
-                <div className="space-y-1">
-                  {logs.map((line, i) => (
-                    <p
-                      key={i}
-                      className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug"
+              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-2.5 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    Aktivitas Build
+                  </span>
+                  {!isBuilding && !isCloningShot && (
+                    <button
+                      type="button"
+                      onClick={() => setLogs([])}
+                      className="text-[10px] text-zinc-400 hover:text-zinc-600"
                     >
-                      {line}
-                    </p>
-                  ))}
+                      Tutup
+                    </button>
+                  )}
                 </div>
+                {logs.map((l, idx) => (
+                  <p key={idx} className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                    {l}
+                  </p>
+                ))}
               </div>
             )}
+
+            {/* Error Notice */}
+            {error && (
+              <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-[11px] text-red-600 dark:text-red-400 space-y-1.5">
+                <p className="leading-relaxed break-words">{error}</p>
+                <button
+                  type="button"
+                  onClick={() => setSquadModalOpen(true)}
+                  className="text-[11px] font-medium underline"
+                >
+                  Cek konfigurasi AI Squad
+                </button>
+              </div>
+            )}
+
             <div ref={chatEndRef} />
           </div>
 
-          {/* Bottom Composer */}
-          <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2 shrink-0">
-            {/* Uploaded Reference Images + 1-Click Screenshot-to-UI Cloner */}
+          {/* Composer */}
+          <form
+            onSubmit={handleSendChat}
+            className="p-2.5 border-t border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#161618] space-y-2 shrink-0"
+          >
+            {/* Attached Image Previews + Optional Clone Action */}
             {images.length > 0 && (
-              <div className="space-y-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                <div className="flex items-center gap-2 flex-wrap">
-                  {images.map((src, idx) => (
-                    <div
-                      key={idx}
-                      className="relative w-12 h-12 rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700"
-                    >
-                      <img src={src} alt="ref" className="w-full h-full object-cover" />
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {images.map((src, i) => (
+                    <div key={i} className="relative group">
+                      <img
+                        src={src}
+                        alt="Upload"
+                        className="w-11 h-11 object-cover rounded-md border border-zinc-200 dark:border-zinc-700"
+                      />
                       <button
                         type="button"
-                        onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
-                        className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/70 text-white"
+                        onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
+                        className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-zinc-900 text-white flex items-center justify-center"
                       >
                         <X className="w-2.5 h-2.5" />
                       </button>
@@ -475,121 +571,147 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({ onCloseMobile }) => 
                   <select
                     value={cloneDevice}
                     onChange={(e) => setCloneDevice(e.target.value as 'mobile' | 'desktop')}
-                    className="px-2 py-1 rounded-lg text-[11px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                    className="text-[11px] px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200"
                   >
-                    <option value="mobile">Mobile</option>
-                    <option value="desktop">Desktop</option>
+                    <option value="mobile">Mobile (390×844)</option>
+                    <option value="desktop">Desktop (1440×900)</option>
                   </select>
                   <button
                     type="button"
-                    disabled={isCloningShot || isBuilding}
-                    onClick={async () => {
-                      setIsCloningShot(true);
-                      setError(null);
-                      try {
-                        await cloneScreenshotToArtboard(images[0], cloneDevice, input.trim());
-                        setLogs((prev) => [
-                          ...prev,
-                          `📸 Screenshot di-clone menjadi editable Artboard (${cloneDevice})`,
-                        ]);
-                        setImages([]);
-                        onCloseMobile?.();
-                      } catch (err) {
-                        setError(
-                          err instanceof Error ? err.message : 'Gagal clone screenshot.'
-                        );
-                      } finally {
-                        setIsCloningShot(false);
-                      }
-                    }}
-                    className="flex-1 flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white"
+                    disabled={isCloningShot}
+                    onClick={() => void handleCloneScreenshot()}
+                    className="flex-1 py-1 px-2 rounded-md text-[11px] font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 disabled:opacity-50"
                   >
-                    {isCloningShot ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-3 h-3" />
-                    )}
-                    <span>Clone Screenshot</span>
+                    {isCloningShot ? 'Mengkloning...' : 'Kloning ke Artboard'}
                   </button>
                 </div>
               </div>
             )}
 
-            <form onSubmit={handleSendChat} className="space-y-2">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/70 focus-within:border-zinc-400 dark:focus-within:border-zinc-600 transition-colors">
               <textarea
                 rows={2}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
+                value={draftInput}
+                onChange={(e) => setDraftInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     void handleSendChat();
                   }
                 }}
-                placeholder="Ngobrol / diskusikan ide UI-UX Anda di sini... (Enter untuk kirim)"
-                className="w-full p-2.5 rounded-xl text-xs bg-slate-100 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                placeholder="Tulis pesan atau ide desain..."
+                className="w-full px-3 pt-2.5 pb-1.5 bg-transparent text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 resize-none focus:outline-none"
               />
 
-              <div className="flex items-center justify-between gap-1.5">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handleImageUpload}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  disabled={images.length >= 3}
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Upload gambar referensi (maks 3)"
-                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40"
-                >
-                  <ImagePlus className="w-3.5 h-3.5" />
-                  <span>{images.length}/3</span>
-                </button>
+              <div className="px-2 pb-2 flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleImageUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={images.length >= 3}
+                    title="Lampirkan gambar referensi"
+                    className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                  </button>
 
-                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     disabled={
-                      (messages.length === 0 && !input.trim()) ||
-                      isPlanning ||
-                      isBuilding ||
-                      isChatting
-                    }
-                    onClick={() => void handlePlanFromChat()}
-                    title="Buat Plan Card & bangun Artboard dari hasil diskusi"
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white shadow-sm"
-                  >
-                    {isPlanning ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Layers className="w-3.5 h-3.5" />
-                    )}
-                    <span>{isPlanning ? 'Planning...' : 'Build UI'}</span>
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={
-                      (!input.trim() && images.length === 0) ||
                       isChatting ||
                       isPlanning ||
-                      isBuilding
+                      isBuilding ||
+                      (messages.length === 0 && !draftInput.trim())
                     }
-                    title="Kirim pesan diskusi"
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white shadow-sm"
+                    onClick={() => void handlePlanFromChat()}
+                    title="Ubah hasil diskusi menjadi rencana artboard"
+                    className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-100 disabled:opacity-40 transition-colors"
                   >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Chat</span>
+                    {isPlanning ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Layers className="w-3 h-3" />
+                    )}
+                    <span>Build UI</span>
                   </button>
                 </div>
+
+                <button
+                  type="submit"
+                  disabled={
+                    (!draftInput.trim() && images.length === 0) ||
+                    isChatting ||
+                    isPlanning ||
+                    isBuilding
+                  }
+                  title="Kirim pesan"
+                  className="p-1.5 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-200 disabled:opacity-30 text-white dark:text-zinc-900 transition-colors"
+                >
+                  {isChatting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
-            </form>
-          </div>
+            </div>
+          </form>
         </>
+      ) : (
+        /* TAB 2: REUSABLE COMPONENT LIBRARY */
+        <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+          <p className="text-[11px] text-zinc-500 leading-relaxed">
+            Simpan elemen dari Inspector agar bisa dipakai ulang di artboard lain.
+          </p>
+          {savedComponents.length === 0 ? (
+            <div className="py-10 text-center space-y-1.5">
+              <Box className="w-6 h-6 mx-auto text-zinc-300 dark:text-zinc-700" />
+              <p className="text-xs text-zinc-500">Belum ada komponen tersimpan.</p>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {savedComponents.map((comp) => (
+                <div
+                  key={comp.id}
+                  className="p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-zinc-800 dark:text-zinc-100 truncate">
+                      {comp.name}
+                    </p>
+                    <p className="text-[10px] text-zinc-400">
+                      {new Date(comp.createdAt).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => insertSavedComponent(comp.id)}
+                      className="px-2 py-1 rounded-md text-[11px] font-medium bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900"
+                    >
+                      Sisipkan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteSavedComponent(comp.id)}
+                      className="p-1 rounded-md text-zinc-400 hover:text-red-500"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </aside>
   );

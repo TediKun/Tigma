@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bot,
-  CheckCircle2,
+  Check,
   Download,
   GitBranch,
   Globe,
@@ -11,11 +11,11 @@ import {
   PanelRight,
   Play,
   Search,
-  Server,
   Sun,
 } from 'lucide-react';
 import { useCanvasStore } from './store/useCanvasStore';
 import { useAgentStore } from './store/useAgentStore';
+import { useChatStore } from './store/useChatStore';
 import { t } from './i18n/translations';
 import { ProjectSwitcher } from './components/ProjectSwitcher';
 import { InfiniteCanvas } from './components/canvas/InfiniteCanvas';
@@ -55,16 +55,20 @@ export const App: React.FC = () => {
   const hydrateAgents = useAgentStore((s) => s.hydrateAgents);
   const setSquadModalOpen = useAgentStore((s) => s.setSquadModalOpen);
   const agents = useAgentStore((s) => s.agents);
+  const enabledAgentCount = agents.filter((a) => a.isEnabled).length;
+
+  const hydrateChat = useChatStore((s) => s.hydrateChat);
 
   useEffect(() => {
     void hydrate();
     void hydrateAgents();
+    void hydrateChat();
     void checkProxyHealth();
     const interval = setInterval(() => {
       void checkProxyHealth();
     }, 15000);
     return () => clearInterval(interval);
-  }, [hydrate, hydrateAgents, checkProxyHealth]);
+  }, [hydrate, hydrateAgents, hydrateChat, checkProxyHealth]);
 
   // Auto-open inspector drawer on mobile when user taps a node
   useEffect(() => {
@@ -75,137 +79,143 @@ export const App: React.FC = () => {
 
   if (!isHydrated) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-slate-950 text-slate-200 gap-2 text-sm">
-        <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
-        <span>Loading Tigma...</span>
+      <div className="w-full h-full flex items-center justify-center bg-[#111113] text-zinc-300 gap-2 text-xs font-medium">
+        <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" />
+        <span>Memuat Tigma...</span>
       </div>
     );
   }
 
   return (
-    <div className="w-full h-full flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Top Header */}
-      <header className="h-12 px-2.5 sm:px-4 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md flex items-center justify-between gap-2 z-30 shrink-0">
-        {/* Left: Mobile AI Toggle + Brand + Multi-Project Switcher */}
-        <div className="flex items-center gap-2 min-w-0">
+    <div className="w-full h-full flex flex-col bg-[#f3f3f5] dark:bg-[#111113] text-zinc-900 dark:text-zinc-100">
+      {/* Studio Top Bar — Minimal, Neutral, Architectural */}
+      <header className="h-11 px-2.5 sm:px-3.5 border-b border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#161618] flex items-center justify-between gap-2 z-30 shrink-0">
+        {/* Left: Mobile Chat Toggle + Brand + Project Switcher */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setMobileCommandOpen((v) => !v)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-            title="AI Command Center"
+            className="lg:hidden p-1.5 rounded-md text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            title="AI Chat"
           >
             <PanelLeft className="w-4 h-4" />
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-bold text-sm flex items-center justify-center shadow-sm">
+            <div className="w-6 h-6 rounded-md bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-semibold text-xs flex items-center justify-center tracking-tight">
               T
             </div>
-            <span className="font-bold text-sm tracking-tight hidden sm:inline">Tigma</span>
+            <span className="font-semibold text-[13px] tracking-tight hidden sm:inline text-zinc-900 dark:text-zinc-100">
+              Tigma
+            </span>
           </div>
 
-          <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">/</span>
+          <span className="text-zinc-300 dark:text-zinc-700 hidden sm:inline text-xs">/</span>
           <ProjectSwitcher />
         </div>
 
-        {/* Right: Command Palette, AI Squad, Flow, Play, Export, Status, Lang, Theme */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {/* Command Palette Trigger (Ctrl+K) */}
+        {/* Right: Quiet Controls + Crisp Primary Actions */}
+        <div className="flex items-center gap-1 shrink-0">
+          {/* Save & Proxy Status (Subtle dot indicator) */}
+          <div
+            className="hidden xl:flex items-center gap-1.5 px-2 py-1 text-[11px] text-zinc-500 dark:text-zinc-400"
+            title={
+              proxyOnline
+                ? `${t(language, 'saved')} · ${t(language, 'proxyOnline')}`
+                : t(language, 'proxyOffline')
+            }
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                proxyOnline ? 'bg-emerald-500' : 'bg-amber-500'
+              }`}
+            />
+            {saveStatus === 'saving' ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Check className="w-3 h-3 text-zinc-400" />
+            )}
+            <span>{saveStatus === 'saving' ? t(language, 'saving') : t(language, 'saved')}</span>
+          </div>
+
+          {/* Command Palette (Ctrl+K) */}
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
             title="Command Palette (Ctrl+K)"
-            className="flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
           >
             <Search className="w-3.5 h-3.5" />
-            <span className="hidden md:inline text-[10px] font-mono opacity-70">⌘K</span>
+            <span className="hidden md:inline text-[10px] font-mono text-zinc-400">⌘K</span>
           </button>
 
-          {/* AI Squad Button */}
+          {/* AI Squad */}
           <button
             type="button"
             onClick={() => setSquadModalOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50 dark:bg-zinc-800/60 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-100 transition-colors"
           >
-            <Bot className="w-3.5 h-3.5" />
+            <Bot className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
             <span className="hidden sm:inline">AI Squad</span>
-            <span className="px-1.5 py-0.2 rounded-md bg-white/20 text-[10px]">
-              {agents.filter((a) => a.isEnabled).length}
+            <span
+              className={`text-[10px] font-mono px-1 rounded ${
+                enabledAgentCount > 0
+                  ? 'bg-zinc-200/80 dark:bg-zinc-700 text-zinc-800 dark:text-zinc-200'
+                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+              }`}
+            >
+              {enabledAgentCount}
             </span>
           </button>
 
-          {/* Prototype Flow Toggle & Play Button */}
+          {/* Prototype Flow Toggle */}
           <button
             type="button"
             onClick={() => setPrototypeMode(!prototypeMode)}
-            title="Toggle Prototype Flow Arrows"
-            className={`hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+            title="Prototype Flow"
+            className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors ${
               prototypeMode
-                ? 'bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/80'
             }`}
           >
             <GitBranch className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Flow</span>
           </button>
 
+          {/* Play Prototype */}
           <button
             type="button"
             disabled={!hasArtboards}
             onClick={() => setPreviewOpen(true)}
-            title="Play Interactive Prototype"
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white shadow-sm transition-colors"
+            title="Preview Prototype"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-200 disabled:opacity-35 text-white dark:text-zinc-900 transition-colors"
           >
-            <Play className="w-3.5 h-3.5 fill-current" />
+            <Play className="w-3 h-3 fill-current" />
             <span className="hidden sm:inline">Play</span>
           </button>
 
-          {/* Export Button */}
+          {/* Export */}
           <button
             type="button"
             onClick={() => setExportModalOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 transition-colors"
+            title="Export"
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
           >
-            <Download className="w-3.5 h-3.5 text-emerald-500" />
-            <span className="hidden sm:inline">Export</span>
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Export</span>
           </button>
 
-          {/* Save Status */}
-          <div
-            className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/70"
-            title={saveStatus === 'saving' ? t(language, 'saving') : t(language, 'saved')}
-          >
-            {saveStatus === 'saving' ? (
-              <Loader2 className="w-3 h-3 animate-spin text-blue-500" />
-            ) : (
-              <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-            )}
-            <span>{saveStatus === 'saving' ? t(language, 'saving') : t(language, 'saved')}</span>
-          </div>
-
-          {/* Local Proxy Status */}
-          <div
-            className={`hidden md:flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium ${
-              proxyOnline
-                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-            }`}
-            title={proxyOnline ? t(language, 'proxyOnline') : t(language, 'proxyOffline')}
-          >
-            <Server className="w-3 h-3" />
-            <span className="hidden lg:inline">
-              {proxyOnline ? t(language, 'proxyOnline') : t(language, 'proxyOffline')}
-            </span>
-          </div>
+          <div className="w-px h-4 bg-zinc-200 dark:bg-zinc-800 mx-0.5 hidden sm:block" />
 
           {/* Language Toggle */}
           <button
             type="button"
             onClick={toggleLanguage}
-            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
             title="Switch Language (ID / EN)"
           >
-            <Globe className="w-3.5 h-3.5 text-blue-500" />
+            <Globe className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{language.toUpperCase()}</span>
           </button>
 
@@ -213,21 +223,17 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={toggleTheme}
-            className="p-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-md text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
             title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
           >
-            {theme === 'dark' ? (
-              <Sun className="w-4 h-4 text-amber-400" />
-            ) : (
-              <Moon className="w-4 h-4 text-slate-700" />
-            )}
+            {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
 
           {/* Mobile / Tablet Inspector Drawer Toggle */}
           <button
             type="button"
             onClick={() => setMobileInspectorOpen((v) => !v)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="lg:hidden p-1.5 rounded-md text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
             title={t(language, 'inspector')}
           >
             <PanelRight className="w-4 h-4" />
@@ -249,7 +255,7 @@ export const App: React.FC = () => {
               <CommandPanel onCloseMobile={() => setMobileCommandOpen(false)} />
             </div>
             <div
-              className="flex-1 bg-black/40 backdrop-blur-[1px]"
+              className="flex-1 bg-black/45"
               onClick={() => setMobileCommandOpen(false)}
             />
           </div>
@@ -266,7 +272,7 @@ export const App: React.FC = () => {
         {mobileInspectorOpen && (
           <div className="lg:hidden fixed inset-0 z-40 flex justify-end">
             <div
-              className="flex-1 bg-black/40 backdrop-blur-[1px]"
+              className="flex-1 bg-black/45"
               onClick={() => setMobileInspectorOpen(false)}
             />
             <div className="h-full shadow-2xl">

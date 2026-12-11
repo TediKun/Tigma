@@ -109,6 +109,25 @@ export interface SavedComponent {
   createdAt: number;
 }
 
+export interface ChatMessageRecord {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  images?: string[];
+  agentName?: string;
+  agentColor?: string;
+  createdAt: number;
+}
+
+export interface ChatThread {
+  id: string;
+  projectId: string;
+  title: string;
+  messages: ChatMessageRecord[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface ProxyRequestPayload {
   provider: LLMProvider;
   apiKey: string;
